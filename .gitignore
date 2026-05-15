@@ -12,4 +12,3 @@ test/*.n
 node_modules/
 .codex/
 .nanocoder/
-project.axl
