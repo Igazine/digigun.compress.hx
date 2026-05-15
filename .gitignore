@@ -1,0 +1,15 @@
+bin/
+dump/
+test/*.n
+*.swp
+*.swo
+*~
+.DS_Store
+.idea/
+*.iml
+.vscode/
+*.log
+node_modules/
+.codex/
+.nanocoder/
+project.axl

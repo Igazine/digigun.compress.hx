@@ -1,0 +1,4 @@
+-L digigun.compress.hx
+-cp test
+-main RfcCompressionLevelTest
+-neko test/rfc_level_test.n

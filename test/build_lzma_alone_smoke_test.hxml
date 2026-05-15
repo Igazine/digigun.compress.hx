@@ -1,0 +1,4 @@
+-L digigun.compress.hx
+-cp test
+-main LzmaAloneSmokeTest
+-neko test/lzma_alone_smoke_test.n

@@ -1,0 +1,4 @@
+-L digigun.compress.hx
+-cp test
+-main SnappyTest
+-neko test/snappy_test.n

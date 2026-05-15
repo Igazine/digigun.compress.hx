@@ -1,0 +1,4 @@
+-L digigun.compress.hx
+-cp test
+-main RfcDeflateRoundTripTest
+-neko test/rfc_deflate_roundtrip.n

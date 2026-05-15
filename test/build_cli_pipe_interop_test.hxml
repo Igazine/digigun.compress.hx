@@ -1,0 +1,4 @@
+-cp test
+-L digigun.compress.hx
+-main CliPipeInteropTest
+-neko test/cli_pipe_interop_test.n

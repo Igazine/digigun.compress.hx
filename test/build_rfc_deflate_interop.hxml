@@ -1,0 +1,4 @@
+-L digigun.compress.hx
+-cp test
+-main RfcDeflateInteroperabilityTest
+-neko test/rfc_deflate_interop.n

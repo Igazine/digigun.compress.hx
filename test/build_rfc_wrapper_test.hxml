@@ -1,0 +1,4 @@
+-L digigun.compress.hx
+-cp test
+-main RfcWrapperTest
+-neko test/rfc_wrapper_test.n
