@@ -17,6 +17,8 @@ class Lz4FrameTest {
     testExternalFixture("samples/tiny.txt.lz4", "samples/tiny.txt");
     testExternalFixture("samples/binary.bin.lz4", "samples/binary.bin");
     testExternalFixture("samples/repetitive.txt.lz4", "samples/repetitive.txt");
+    testExternalFixture("samples/demo.md.blockdep_checksum.lz4", "samples/demo.md");
+    testExternalFixture("samples/repetitive.txt.blockdep_checksum.lz4", "samples/repetitive.txt");
 
     trace("✓ LZ4 frame tests passed");
   }
@@ -82,6 +84,23 @@ class Lz4FrameTest {
     restored = concatBytes(restored, decoder.finish());
     if (!bytesEqual(original, restored)) {
       throw "LZ4 streaming fixture mismatch";
+    }
+
+    var blockDependent = File.getBytes("samples/demo.md.blockdep_checksum.lz4");
+    var dependentRestored = Bytes.alloc(0);
+    offset = 0;
+    decoder = codec.createDecoder();
+    while (offset < blockDependent.length) {
+      var chunkLength = 5;
+      if (chunkLength > blockDependent.length - offset) {
+        chunkLength = blockDependent.length - offset;
+      }
+      dependentRestored = concatBytes(dependentRestored, decoder.write(slice(blockDependent, offset, chunkLength)));
+      offset += chunkLength;
+    }
+    dependentRestored = concatBytes(dependentRestored, decoder.finish());
+    if (!bytesEqual(original, dependentRestored)) {
+      throw "LZ4 streaming dependent fixture mismatch";
     }
   }
 

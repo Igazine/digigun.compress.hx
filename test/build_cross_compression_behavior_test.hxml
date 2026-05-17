@@ -1,0 +1,4 @@
+-L digigun.compress.hx
+-cp test
+-main CrossCompressionBehaviorTest
+-neko test/cross_compression_behavior_test.n

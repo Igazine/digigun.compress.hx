@@ -12,6 +12,7 @@ class LzmaAloneInteropTest {
     testFixture("samples/tiny.txt.lzma", "samples/tiny.txt");
     testFixture("samples/binary.bin.lzma", "samples/binary.bin");
     testFixture("samples/repetitive.txt.lzma", "samples/repetitive.txt");
+    testFixture("samples/demo.md.gzip.lzma", "samples/demo.md.gzip");
     testUnknownSizeTrailingBytes();
 
     trace("✓ LZMA alone interop tests passed");

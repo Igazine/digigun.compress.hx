@@ -8,7 +8,11 @@ class SnappyTest {
     testRoundTrip();
     testKnownLiteralVector();
     testKnownCopyVector();
+    testValidOverlappingCopy();
     testInvalidOffset();
+    testInvalidPreamble();
+    testTruncatedLiteralLength();
+    testTruncatedCopyForms();
 
     trace("✓ Snappy tests passed");
   }
@@ -47,17 +51,31 @@ class SnappyTest {
   }
 
   private static function testInvalidOffset(): Void {
-    var codec = new Snappy();
-    var thrown = false;
-    try {
-      codec.decompress(Bytes.ofHex("040102"));
-    } catch (_: Dynamic) {
-      thrown = true;
-    }
+    assertThrows(Bytes.ofHex("040102"), "offset");
+  }
 
-    if (!thrown) {
-      throw "Expected invalid Snappy offset to be rejected";
+  private static function testValidOverlappingCopy(): Void {
+    var codec = new Snappy();
+    var encoded = Bytes.ofHex("0600610501");
+    var restored = codec.decompress(encoded);
+    var expected = Bytes.ofString("aaaaaa");
+
+    if (!bytesEqual(expected, restored)) {
+      throw "Snappy overlapping copy mismatch";
     }
+  }
+
+  private static function testInvalidPreamble(): Void {
+    assertThrows(Bytes.ofHex("8080808080"), "preamble");
+  }
+
+  private static function testTruncatedLiteralLength(): Void {
+    assertThrows(Bytes.ofHex("01f0"), "literal");
+  }
+
+  private static function testTruncatedCopyForms(): Void {
+    assertThrows(Bytes.ofHex("0405"), "copy");
+    assertThrows(Bytes.ofHex("040e0100"), "copy");
   }
 
   private static function buildPayload(): Bytes {
@@ -88,5 +106,22 @@ class SnappyTest {
       }
     }
     return true;
+  }
+
+  private static function assertThrows(encoded: Bytes, expectedSubstring: String): Void {
+    var codec = new Snappy();
+    var thrown = false;
+    try {
+      codec.decompress(encoded);
+    } catch (error: Dynamic) {
+      thrown = true;
+      if (Std.string(error).toLowerCase().indexOf(expectedSubstring) == -1) {
+        throw "Unexpected error: " + error;
+      }
+    }
+
+    if (!thrown) {
+      throw "Expected invalid Snappy stream to be rejected";
+    }
   }
 }
