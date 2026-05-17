@@ -12,3 +12,4 @@ test/*.n
 node_modules/
 .codex/
 .nanocoder/
+resume.sh
