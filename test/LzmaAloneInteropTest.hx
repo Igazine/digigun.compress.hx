@@ -12,6 +12,7 @@ class LzmaAloneInteropTest {
     testFixture("samples/tiny.txt.lzma", "samples/tiny.txt");
     testFixture("samples/binary.bin.lzma", "samples/binary.bin");
     testFixture("samples/repetitive.txt.lzma", "samples/repetitive.txt");
+    testUnknownSizeTrailingBytes();
 
     trace("✓ LZMA alone interop tests passed");
   }
@@ -24,6 +25,34 @@ class LzmaAloneInteropTest {
 
     if (!bytesEqual(original, restored)) {
       throw "LZMA fixture mismatch for " + Path.withoutDirectory(compressedPath);
+    }
+  }
+
+  private static function testUnknownSizeTrailingBytes(): Void {
+    var codec = new LzmaAlone();
+    var fixture = File.getBytes("samples/tiny.txt.lzma");
+    var modified = Bytes.alloc(fixture.length + 1);
+
+    for (i in 0...fixture.length) {
+      modified.set(i, fixture.get(i));
+    }
+    for (i in 5...13) {
+      modified.set(i, 0xFF);
+    }
+    modified.set(fixture.length, 0);
+
+    var thrown = false;
+    try {
+      codec.decompress(modified);
+    } catch (error: Dynamic) {
+      thrown = Std.string(error).toLowerCase().indexOf("trailing bytes") != -1;
+      if (!thrown) {
+        throw "Unexpected error: " + error;
+      }
+    }
+
+    if (!thrown) {
+      throw "Expected LZMA trailing-byte rejection for unknown-size stream";
     }
   }
 

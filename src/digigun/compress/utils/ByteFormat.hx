@@ -31,6 +31,11 @@ class ByteFormat {
       | (data.get(offset + 3) << 24);
   }
 
+  public static inline function readUInt16LE(data: Bytes, offset: Int): Int {
+    return data.get(offset)
+      | (data.get(offset + 1) << 8);
+  }
+
   public static inline function readUInt32BE(data: Bytes, offset: Int): Int {
     return (data.get(offset) << 24)
       | (data.get(offset + 1) << 16)
@@ -50,6 +55,11 @@ class ByteFormat {
       | (data[offset + 1] << 8)
       | (data[offset + 2] << 16)
       | (data[offset + 3] << 24);
+  }
+
+  public static function readUInt16LEFromArray(data: Array<Int>, offset: Int): Int {
+    return data[offset]
+      | (data[offset + 1] << 8);
   }
 
   public static function readUInt64LE(data: Bytes, offset: Int): Int64 {

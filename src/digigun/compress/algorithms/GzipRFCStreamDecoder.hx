@@ -17,6 +17,7 @@ class GzipRFCStreamDecoder implements IStreamingDecoder {
   private var crc: Crc32;
   private var totalSize: Int;
   private var finished: Bool;
+  private var sawMember: Bool;
 
   public function new(deflateDecoder: DeflateRFCStreamDecoder) {
     this.deflateDecoder = deflateDecoder;
@@ -26,57 +27,20 @@ class GzipRFCStreamDecoder implements IStreamingDecoder {
     crc = new Crc32();
     totalSize = 0;
     finished = false;
+    sawMember = false;
   }
 
   public function write(data: Bytes): Bytes {
     ensureOpen();
-    var output = Bytes.alloc(0);
-
-    if (!headerParsed) {
-      appendBytes(headerBuffer, data);
-      var headerLength = tryParseHeaderLength();
-      if (headerLength == null) {
-        return output;
-      }
-      headerParsed = true;
-      var remainder = ByteFormat.fromArray(headerBuffer.slice(headerLength, headerBuffer.length));
-      headerBuffer = [];
-      if (remainder.length > 0) {
-        output = feedCompressedBytes(remainder);
-      }
-      return output;
-    }
-
-    return feedCompressedBytes(data);
+    return processInput(data, false);
   }
 
   public function finish(): Bytes {
     ensureOpen();
-    if (!headerParsed) {
+    if (!headerParsed && !sawMember) {
       throw "Invalid gzip stream: too short";
     }
-
-    var output = Bytes.alloc(0);
-    if (!deflateDecoder.isFinished()) {
-      output = deflateDecoder.finish();
-      updateState(output);
-      appendBytes(trailerBuffer, deflateDecoder.getUnreadInput());
-    }
-
-    if (trailerBuffer.length != 8) {
-      throw trailerBuffer.length < 8 ? "Invalid gzip stream: truncated trailer" : "Invalid gzip stream: unexpected trailing data";
-    }
-
-    var expectedCrc = ByteFormat.readUInt32LEFromArray(trailerBuffer, 0);
-    var expectedSize = ByteFormat.readUInt32LEFromArray(trailerBuffer, 4);
-    var actualCrc = crc.get();
-    if (actualCrc != expectedCrc) {
-      throw "Invalid gzip stream: CRC32 mismatch";
-    }
-    if ((totalSize & 0xFFFFFFFF) != expectedSize) {
-      throw "Invalid gzip stream: size mismatch";
-    }
-
+    var output = processInput(Bytes.alloc(0), true);
     finished = true;
     return output;
   }
@@ -85,18 +49,63 @@ class GzipRFCStreamDecoder implements IStreamingDecoder {
     return finished;
   }
 
-  private function feedCompressedBytes(data: Bytes): Bytes {
-    if (!deflateDecoder.isFinished()) {
-      var output = deflateDecoder.write(data);
-      updateState(output);
-      if (deflateDecoder.isFinished()) {
-        appendBytes(trailerBuffer, deflateDecoder.getUnreadInput());
-      }
-      return output;
-    }
+  private function processInput(data: Bytes, atEnd: Bool): Bytes {
+    var emitted = new haxe.io.BytesBuffer();
+    var pending = data;
 
-    appendBytes(trailerBuffer, data);
-    return Bytes.alloc(0);
+    while (true) {
+      if (!headerParsed) {
+        if (pending.length > 0) {
+          appendBytes(headerBuffer, pending);
+        }
+        var headerLength = tryParseHeaderLength();
+        if (headerLength == null) {
+          if (atEnd && sawMember) {
+            break;
+          }
+          return emitted.getBytes();
+        }
+        headerParsed = true;
+        pending = ByteFormat.fromArray(headerBuffer.slice(headerLength, headerBuffer.length));
+        headerBuffer = [];
+      }
+
+      if (!deflateDecoder.isFinished()) {
+        var output = atEnd && pending.length == 0
+          ? deflateDecoder.finish()
+          : deflateDecoder.write(pending);
+        emitted.addBytes(output, 0, output.length);
+        updateState(output);
+        if (!deflateDecoder.isFinished()) {
+          return emitted.getBytes();
+        }
+
+        pending = deflateDecoder.getUnreadInput();
+      }
+
+      if (pending.length > 0) {
+        appendBytes(trailerBuffer, pending);
+        pending = Bytes.alloc(0);
+      }
+
+      var remainder = tryConsumeTrailer(atEnd);
+      if (remainder == null) {
+        return emitted.getBytes();
+      }
+
+      sawMember = true;
+      if (remainder.length == 0) {
+        if (atEnd) {
+          break;
+        }
+        resetMember();
+        return emitted.getBytes();
+      }
+
+      resetMember();
+      pending = remainder;
+    }
+    return emitted.getBytes();
   }
 
   private function tryParseHeaderLength(): Null<Int> {
@@ -120,11 +129,12 @@ class GzipRFCStreamDecoder implements IStreamingDecoder {
       if (headerBuffer.length < offset + 2) {
         return null;
       }
-      var xlen = headerBuffer[offset] | (headerBuffer[offset + 1] << 8);
-      if (headerBuffer.length < offset + 2 + xlen) {
+      var xlen = ByteFormat.readUInt16LEFromArray(headerBuffer, offset);
+      offset += 2;
+      if (headerBuffer.length < offset + xlen) {
         return null;
       }
-      offset += 2 + xlen;
+      offset += xlen;
     }
     if ((flags & 0x08) != 0) {
       offset = findZeroTerminatedOffset(offset);
@@ -142,10 +152,44 @@ class GzipRFCStreamDecoder implements IStreamingDecoder {
       if (headerBuffer.length < offset + 2) {
         return null;
       }
+      var expectedHeaderCrc = ByteFormat.readUInt16LEFromArray(headerBuffer, offset);
+      var actualHeaderCrc = Crc32.make(ByteFormat.fromArray(headerBuffer.slice(0, offset))) & 0xFFFF;
+      if (actualHeaderCrc != expectedHeaderCrc) {
+        throw "Invalid gzip stream: header crc mismatch";
+      }
       offset += 2;
     }
 
     return offset;
+  }
+
+  private function tryConsumeTrailer(atEnd: Bool): Null<Bytes> {
+    if (trailerBuffer.length < 8) {
+      if (atEnd) {
+        throw "Invalid gzip stream: truncated trailer";
+      }
+      return null;
+    }
+
+    var expectedCrc = ByteFormat.readUInt32LEFromArray(trailerBuffer, 0);
+    var expectedSize = ByteFormat.readUInt32LEFromArray(trailerBuffer, 4);
+    var actualCrc = crc.get();
+    if (actualCrc != expectedCrc) {
+      throw "Invalid gzip stream: CRC32 mismatch";
+    }
+    if ((totalSize & 0xFFFFFFFF) != expectedSize) {
+      throw "Invalid gzip stream: size mismatch";
+    }
+
+    return ByteFormat.fromArray(trailerBuffer.slice(8, trailerBuffer.length));
+  }
+
+  private function resetMember(): Void {
+    deflateDecoder = new DeflateRFCStreamDecoder();
+    trailerBuffer = [];
+    headerParsed = false;
+    crc = new Crc32();
+    totalSize = 0;
   }
 
   private function findZeroTerminatedOffset(offset: Int): Int {

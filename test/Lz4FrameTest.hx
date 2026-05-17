@@ -11,6 +11,7 @@ class Lz4FrameTest {
     testStreamingRoundTrip();
     testStreamingFixtureDecode();
     testCompressedBlockEmission();
+    testConcatenatedFrames();
     testExternalFixture("samples/demo.md.lz4", "samples/demo.md");
     testExternalFixture("samples/demo2.txt.lz4", "samples/demo2.txt");
     testExternalFixture("samples/tiny.txt.lz4", "samples/tiny.txt");
@@ -81,6 +82,28 @@ class Lz4FrameTest {
     restored = concatBytes(restored, decoder.finish());
     if (!bytesEqual(original, restored)) {
       throw "LZ4 streaming fixture mismatch";
+    }
+  }
+
+  private static function testConcatenatedFrames(): Void {
+    var codec = new Lz4Frame();
+    var left = Bytes.ofString("frame-left\n");
+    var right = Bytes.ofString("frame-right\n");
+    var combined = concatBytes(codec.compress(left), codec.compress(right));
+
+    var restored = codec.decompress(combined);
+    if (!bytesEqual(concatBytes(left, right), restored)) {
+      throw "LZ4 concatenated frame mismatch";
+    }
+
+    var decoder = codec.createDecoder();
+    var streamed = concatBytes(
+      decoder.write(slice(combined, 0, 9)),
+      decoder.write(slice(combined, 9, combined.length - 9))
+    );
+    streamed = concatBytes(streamed, decoder.finish());
+    if (!bytesEqual(concatBytes(left, right), streamed)) {
+      throw "LZ4 concatenated streaming frame mismatch";
     }
   }
 

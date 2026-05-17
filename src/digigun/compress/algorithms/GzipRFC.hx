@@ -80,55 +80,45 @@ class GzipRFC implements ICompressor implements ICompressionLevelSupport impleme
     if (data.length < 18) {
       throw "Invalid gzip stream: too short";
     }
-    if (data.get(0) != ID1 || data.get(1) != ID2) {
-      throw "Invalid gzip stream: bad magic";
-    }
-    if (data.get(2) != CM_DEFLATE) {
-      throw "Invalid gzip stream: unsupported compression method";
-    }
+    var offset = 0;
+    var buffer = new BytesBuffer();
 
-    var flags = data.get(3);
-    if ((flags & 0xE0) != 0) {
-      throw "Invalid gzip stream: reserved flags set";
-    }
-    var offset = 10;
-
-    if ((flags & 0x04) != 0) {
-      if (offset + 2 > data.length) {
-        throw "Invalid gzip stream: truncated extra field";
+    while (offset < data.length) {
+      var header = parseMemberHeader(data, offset);
+      var payloadStart = header.nextOffset;
+      if (payloadStart > data.length - 8) {
+        throw "Invalid gzip stream: truncated payload";
       }
-      var xlen = data.get(offset) | (data.get(offset + 1) << 8);
-      offset += 2 + xlen;
-    }
-    if ((flags & 0x08) != 0) {
-      offset = skipZeroTerminatedField(data, offset);
-    }
-    if ((flags & 0x10) != 0) {
-      offset = skipZeroTerminatedField(data, offset);
-    }
-    if ((flags & 0x02) != 0) {
-      offset += 2;
+
+      var payload = ByteFormat.slice(data, payloadStart, data.length - payloadStart);
+      var decoder = new DeflateRFCStreamDecoder();
+      var memberOutput = decoder.write(payload);
+      var memberTail = decoder.finish();
+      var memberBytes = concatBytes(memberOutput, memberTail);
+      var unread = decoder.getUnreadInput();
+      var consumedPayloadLength = payload.length - unread.length;
+      var trailerOffset = payloadStart + consumedPayloadLength;
+
+      if (trailerOffset + 8 > data.length) {
+        throw "Invalid gzip stream: truncated trailer";
+      }
+
+      var expectedCrc = ByteFormat.readUInt32LE(data, trailerOffset);
+      var expectedSize = ByteFormat.readUInt32LE(data, trailerOffset + 4);
+      var actualCrc = Crc32.make(memberBytes);
+
+      if (actualCrc != expectedCrc) {
+        throw "Invalid gzip stream: CRC32 mismatch";
+      }
+      if ((memberBytes.length & 0xFFFFFFFF) != expectedSize) {
+        throw "Invalid gzip stream: size mismatch";
+      }
+
+      buffer.addBytes(memberBytes, 0, memberBytes.length);
+      offset = trailerOffset + 8;
     }
 
-    if (offset > data.length - 8) {
-      throw "Invalid gzip stream: truncated payload";
-    }
-
-    var deflateBytes = ByteFormat.slice(data, offset, data.length - offset - 8);
-    var decompressed = deflate.decompress(deflateBytes);
-
-    var expectedCrc = ByteFormat.readUInt32LE(data, data.length - 8);
-    var expectedSize = ByteFormat.readUInt32LE(data, data.length - 4);
-    var actualCrc = Crc32.make(decompressed);
-
-    if (actualCrc != expectedCrc) {
-      throw "Invalid gzip stream: CRC32 mismatch";
-    }
-    if ((decompressed.length & 0xFFFFFFFF) != expectedSize) {
-      throw "Invalid gzip stream: size mismatch";
-    }
-
-    return decompressed;
+    return buffer.getBytes();
   }
 
   private function getExtraFlags(): Int {
@@ -154,5 +144,68 @@ class GzipRFC implements ICompressor implements ICompressionLevelSupport impleme
       throw "Invalid gzip stream: unterminated field";
     }
     return position + 1;
+  }
+
+  private static function parseMemberHeader(data: Bytes, offset: Int): { nextOffset: Int, flags: Int } {
+    if (offset + 10 > data.length) {
+      throw "Invalid gzip stream: too short";
+    }
+    if (data.get(offset) != ID1 || data.get(offset + 1) != ID2) {
+      throw "Invalid gzip stream: bad magic";
+    }
+    if (data.get(offset + 2) != CM_DEFLATE) {
+      throw "Invalid gzip stream: unsupported compression method";
+    }
+
+    var flags = data.get(offset + 3);
+    if ((flags & 0xE0) != 0) {
+      throw "Invalid gzip stream: reserved flags set";
+    }
+
+    var position = offset + 10;
+    if ((flags & 0x04) != 0) {
+      if (position + 2 > data.length) {
+        throw "Invalid gzip stream: truncated extra field";
+      }
+      var xlen = ByteFormat.readUInt16LE(data, position);
+      position += 2;
+      if (position + xlen > data.length) {
+        throw "Invalid gzip stream: truncated extra field";
+      }
+      position += xlen;
+    }
+    if ((flags & 0x08) != 0) {
+      position = skipZeroTerminatedField(data, position);
+    }
+    if ((flags & 0x10) != 0) {
+      position = skipZeroTerminatedField(data, position);
+    }
+    if ((flags & 0x02) != 0) {
+      if (position + 2 > data.length) {
+        throw "Invalid gzip stream: truncated header crc";
+      }
+      var expectedHeaderCrc = ByteFormat.readUInt16LE(data, position);
+      var actualHeaderCrc = Crc32.make(ByteFormat.slice(data, offset, position - offset)) & 0xFFFF;
+      if (actualHeaderCrc != expectedHeaderCrc) {
+        throw "Invalid gzip stream: header crc mismatch";
+      }
+      position += 2;
+    }
+
+    return {
+      nextOffset: position,
+      flags: flags
+    };
+  }
+
+  private static function concatBytes(left: Bytes, right: Bytes): Bytes {
+    var result = Bytes.alloc(left.length + right.length);
+    for (i in 0...left.length) {
+      result.set(i, left.get(i));
+    }
+    for (i in 0...right.length) {
+      result.set(left.length + i, right.get(i));
+    }
+    return result;
   }
 }

@@ -11,6 +11,8 @@ class RfcWrapperTest {
     testGzipRoundTrip();
     testInvalidZlib();
     testInvalidGzip();
+    testConcatenatedGzipMembers();
+    testGzipHeaderCrc();
     testExternalZlib("samples/demo.md.zlib", "samples/demo.md");
     testExternalZlib("samples/demo2.txt.zlib", "samples/demo2.txt");
     testExternalZlib("samples/tiny.txt.zlib.l1", "samples/tiny.txt");
@@ -64,8 +66,9 @@ class RfcWrapperTest {
   }
 
   private static function testInvalidZlib(): Void {
-    var invalidHeader = Bytes.ofHex("7801");
-    var trailingPayload = Bytes.ofHex("789c2b49ad2801000400019b00");
+    var invalidHeader = Bytes.ofHex("780200000000");
+    var valid = ZlibRFC.encode(Bytes.ofString("trailing"), 6);
+    var trailingPayload = concatBytes(valid, Bytes.ofHex("00"));
 
     assertThrows(function() {
       ZlibRFC.decode(invalidHeader);
@@ -78,7 +81,7 @@ class RfcWrapperTest {
 
   private static function testInvalidGzip(): Void {
     var truncated = Bytes.ofHex("1f8b08000000000000ff");
-    var reservedFlags = Bytes.ofHex("1f8b08200000000000ff");
+    var reservedFlags = Bytes.ofHex("1f8b08200000000000ff010000ffff000000000000");
 
     assertThrows(function() {
       GzipRFC.decode(truncated);
@@ -87,6 +90,27 @@ class RfcWrapperTest {
     assertThrows(function() {
       GzipRFC.decode(reservedFlags);
     }, "reserved flags");
+
+    var invalidHeaderCrc = buildGzipWithHeaderCrc(Bytes.ofString("fhcrc"));
+    invalidHeaderCrc.set(10, invalidHeaderCrc.get(10) ^ 0x01);
+    assertThrows(function() {
+      GzipRFC.decode(invalidHeaderCrc);
+    }, "header crc");
+  }
+
+  private static function testConcatenatedGzipMembers(): Void {
+    var left = Bytes.ofString("left member\n");
+    var right = Bytes.ofString("right member\n");
+    var combined = concatBytes(GzipRFC.encode(left, 6), GzipRFC.encode(right, 6));
+    var restored = GzipRFC.decode(combined);
+    assertBytesEqual(concatBytes(left, right), restored, "concatenated gzip members");
+  }
+
+  private static function testGzipHeaderCrc(): Void {
+    var payload = Bytes.ofString("header crc payload");
+    var encoded = buildGzipWithHeaderCrc(payload);
+    var restored = GzipRFC.decode(encoded);
+    assertBytesEqual(payload, restored, "gzip header crc");
   }
 
   private static function testExternalGzip(compressedPath: String, originalPath: String): Void {
@@ -136,6 +160,54 @@ class RfcWrapperTest {
       }
     }
     return true;
+  }
+
+  private static function assertBytesEqual(expected: Bytes, actual: Bytes, label: String): Void {
+    if (!bytesEqual(expected, actual)) {
+      throw label + " mismatch";
+    }
+  }
+
+  private static function buildGzipWithHeaderCrc(payload: Bytes): Bytes {
+    var base = GzipRFC.encode(payload, 6);
+    var result = Bytes.alloc(base.length + 2);
+
+    result.set(0, base.get(0));
+    result.set(1, base.get(1));
+    result.set(2, base.get(2));
+    result.set(3, base.get(3) | 0x02);
+    for (i in 4...10) {
+      result.set(i, base.get(i));
+    }
+
+    var headerCrc = haxe.crypto.Crc32.make(sliceBytes(result, 0, 10)) & 0xFFFF;
+    result.set(10, headerCrc & 0xFF);
+    result.set(11, (headerCrc >>> 8) & 0xFF);
+
+    for (i in 10...base.length) {
+      result.set(i + 2, base.get(i));
+    }
+
+    return result;
+  }
+
+  private static function concatBytes(left: Bytes, right: Bytes): Bytes {
+    var result = Bytes.alloc(left.length + right.length);
+    for (i in 0...left.length) {
+      result.set(i, left.get(i));
+    }
+    for (i in 0...right.length) {
+      result.set(left.length + i, right.get(i));
+    }
+    return result;
+  }
+
+  private static function sliceBytes(data: Bytes, offset: Int, length: Int): Bytes {
+    var result = Bytes.alloc(length);
+    for (i in 0...length) {
+      result.set(i, data.get(offset + i));
+    }
+    return result;
   }
 
   private static function assertThrows(fn: Void -> Void, expectedSubstring: String): Void {

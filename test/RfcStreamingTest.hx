@@ -18,6 +18,8 @@ class RfcStreamingTest {
     testFlushProgress();
     testExternalFixtureStreamingDecode();
     testInvalidStreamingHeaders();
+    testConcatenatedGzipMembers();
+    testGzipHeaderCrc();
 
     trace("✓ RFC streaming tests passed");
   }
@@ -84,6 +86,26 @@ class RfcStreamingTest {
     assertThrows(function() {
       new GzipRFC().createDecoder().write(gzipBadFlags);
     }, "reserved flags");
+  }
+
+  private static function testConcatenatedGzipMembers(): Void {
+    var left = Bytes.ofString("stream-left\n");
+    var right = Bytes.ofString("stream-right\n");
+    var combined = concatBytes(GzipRFC.encode(left, 6), GzipRFC.encode(right, 6));
+    var restored = decodeInChunks(new GzipRFC(6), combined, [1, 2, 3, 4, 5, 6, 7]);
+    assertBytesEqual(concatBytes(left, right), restored, "streaming concatenated gzip members");
+  }
+
+  private static function testGzipHeaderCrc(): Void {
+    var payload = Bytes.ofString("stream fhcrc payload");
+    var decoder = new GzipRFC().createDecoder();
+    var encoded = buildGzipWithHeaderCrc(payload);
+    var restored = concatBytes(
+      decoder.write(sliceBytes(encoded, 0, 5)),
+      decoder.write(sliceBytes(encoded, 5, encoded.length - 5))
+    );
+    restored = concatBytes(restored, decoder.finish());
+    assertBytesEqual(payload, restored, "streaming gzip header crc");
   }
 
   private static function encodeInChunks(codec: ICompressor, data: Bytes, chunkPattern: Array<Int>): Bytes {
@@ -210,5 +232,28 @@ class RfcStreamingTest {
     if (!thrown) {
       throw "Expected exception containing `" + expectedSubstring + "`";
     }
+  }
+
+  private static function buildGzipWithHeaderCrc(payload: Bytes): Bytes {
+    var base = GzipRFC.encode(payload, 6);
+    var result = Bytes.alloc(base.length + 2);
+
+    result.set(0, base.get(0));
+    result.set(1, base.get(1));
+    result.set(2, base.get(2));
+    result.set(3, base.get(3) | 0x02);
+    for (i in 4...10) {
+      result.set(i, base.get(i));
+    }
+
+    var headerCrc = haxe.crypto.Crc32.make(sliceBytes(result, 0, 10)) & 0xFFFF;
+    result.set(10, headerCrc & 0xFF);
+    result.set(11, (headerCrc >>> 8) & 0xFF);
+
+    for (i in 10...base.length) {
+      result.set(i + 2, base.get(i));
+    }
+
+    return result;
   }
 }

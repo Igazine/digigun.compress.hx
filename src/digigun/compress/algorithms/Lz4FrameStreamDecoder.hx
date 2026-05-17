@@ -53,9 +53,6 @@ class Lz4FrameStreamDecoder implements IStreamingDecoder {
     if (state != STATE_DONE) {
       throw "Invalid LZ4 frame: truncated stream";
     }
-    if (remainingBytes() != 0) {
-      throw "Invalid LZ4 frame: trailing bytes after frame";
-    }
     finished = true;
     compactAll();
     return output;
@@ -87,6 +84,10 @@ class Lz4FrameStreamDecoder implements IStreamingDecoder {
             break;
           }
         case STATE_DONE:
+          if (remainingBytes() > 0) {
+            resetFrameState();
+            continue;
+          }
           compactIfNeeded();
           return emitted.getBytes();
       }
@@ -269,6 +270,17 @@ class Lz4FrameStreamDecoder implements IStreamingDecoder {
   private function compactAll(): Void {
     pending = [];
     readPos = 0;
+  }
+
+  private function resetFrameState(): Void {
+    state = STATE_HEADER;
+    blockChecksumFlag = false;
+    contentChecksumFlag = false;
+    expectedContentSize = -1;
+    maxBlockSize = 0;
+    currentBlockIsRaw = false;
+    currentBlockLength = 0;
+    history = [];
   }
 
   private function ensureOpen(): Void {

@@ -152,6 +152,7 @@ private class LzmaDecoder {
     var rep3 = 0;
     var nowPos = 0;
     var prevByte = 0;
+    var sawEndMarker = false;
 
     while (!hasKnownSize || nowPos < unpackedSize) {
       var posState = nowPos & posStateMask;
@@ -219,6 +220,7 @@ private class LzmaDecoder {
             rep0 += posAlignDecoder.decodeReverse(rangeDecoder);
             if (rep0 < 0) {
               if (rep0 == -1) {
+                sawEndMarker = true;
                 break;
               }
               throw "Invalid LZMA stream: invalid distance";
@@ -240,6 +242,14 @@ private class LzmaDecoder {
 
     if (hasKnownSize && outWindow.length() != unpackedSize) {
       throw "Invalid LZMA stream: size mismatch";
+    }
+    if (!hasKnownSize) {
+      if (!sawEndMarker) {
+        throw "Invalid LZMA stream: missing end marker";
+      }
+      if (rangeDecoder.getPosition() != data.length) {
+        throw "Invalid LZMA stream: trailing bytes after end marker";
+      }
     }
 
     return outWindow.toBytes();
@@ -370,6 +380,10 @@ private class LzmaRangeDecoder {
       throw "Invalid LZMA stream: truncated input";
     }
     return data.get(position++);
+  }
+
+  public function getPosition(): Int {
+    return position;
   }
 }
 

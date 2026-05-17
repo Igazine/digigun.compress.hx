@@ -104,7 +104,19 @@ class Lz4Frame implements ICompressor {
       throw "Invalid LZ4 frame: too short";
     }
 
+    var output = new BytesBuffer();
     var position = 0;
+    while (position < data.length) {
+      var frame = decodeFrame(data, position);
+      output.addBytes(frame.bytes, 0, frame.bytes.length);
+      position = frame.nextOffset;
+    }
+
+    return output.getBytes();
+  }
+
+  private function decodeFrame(data: Bytes, frameOffset: Int): { bytes: Bytes, nextOffset: Int } {
+    var position = frameOffset;
     if (ByteFormat.readUInt32LE(data, position) != MAGIC) {
       throw "Invalid LZ4 frame: bad magic";
     }
@@ -220,11 +232,10 @@ class Lz4Frame implements ICompressor {
       position += 4;
     }
 
-    if (position != data.length) {
-      throw "Invalid LZ4 frame: trailing bytes after frame";
-    }
-
-    return result;
+    return {
+      bytes: result,
+      nextOffset: position
+    };
   }
 
   private function compressBlock(data: Bytes, offset: Int, length: Int): Null<Bytes> {
