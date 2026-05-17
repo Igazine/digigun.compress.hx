@@ -1,6 +1,6 @@
 # digigun.compress.hx
 
-A cross-platform Haxe byte-stream compression library implemented in pure Haxe.
+Zero-dependency, RFC-compliant, cross-target-compatible byte-stream compression for Haxe.
 
 ## Current Status
 
@@ -23,7 +23,7 @@ Their `flush()` method now forces a decodable block boundary for mid-stream deli
 
 This is a data compression library for byte streams.
 
-- in scope: raw DEFLATE, zlib, gzip, checksums, compression levels, interoperability tests
+- in scope: raw DEFLATE, zlib, gzip, LZ4 frame, Snappy, LZMA-Alone, checksums, compression levels, interoperability tests
 - out of scope: ZIP-style archive/file containers, directory handling, file-management APIs
 
 Files under `samples/` are test fixtures only.
@@ -36,7 +36,7 @@ haxelib git digigun.compress.hx https://github.com/igazine/digigun.compress.hx
 
 ## Preferred Usage
 
-### Direct Instantiation
+### Direct Usage
 
 ```haxe
 import digigun.compress.algorithms.DeflateRFC;
@@ -61,18 +61,19 @@ var part2 = encoder.write(Bytes.ofString("streaming "));
 var part3 = encoder.finish();
 ```
 
-### Direct Wrapper Usage
+### Instance Usage
 
 ```haxe
 import digigun.compress.algorithms.GzipRFC;
 import haxe.io.Bytes;
 
 var data = Bytes.ofString("Hello, wrappers!");
-var compressed = GzipRFC.encode(data, 6);
-var restored = GzipRFC.decode(compressed);
+var gzip = new GzipRFC(6);
+var compressed = gzip.compress(data);
+var restored = gzip.decompress(compressed);
 ```
 
-### Streaming Usage Via Direct Instances
+### Streaming Usage Via Instances
 
 ```haxe
 import digigun.compress.algorithms.GzipRFC;
@@ -96,7 +97,7 @@ Algorithms that support configurable compression use the common `0-9` scale:
 - `1`: fastest compressed mode
 - `9`: strongest available compression mode
 
-Currently supported on the RFC path:
+Currently supported on:
 
 - `DeflateRFC`
 - `ZlibRFC`
@@ -104,7 +105,7 @@ Currently supported on the RFC path:
 
 ## Streaming API
 
-All compressors expose the same streaming lookup surface:
+Streaming-capable compressors expose the same streaming surface:
 
 - `supportsStreaming()`
 - `createEncoder()`
@@ -126,7 +127,7 @@ Current streaming-capable classes:
 
 Current non-streaming standard-format classes:
 
-- `LzmaAlone` (decode-first; compression not implemented yet)
+- `LzmaAlone` (decode-only; compression not implemented)
 - `Snappy`
 
 ## Tests
@@ -172,9 +173,14 @@ neko test/snappy_test.n
 
 haxe test/build_cli_pipe_interop_test.hxml
 neko test/cli_pipe_interop_test.n
+
+haxe test/build_cross_compression_behavior_test.hxml
+neko test/cross_compression_behavior_test.n
 ```
 
 `build_cli_pipe_interop_test.hxml` is optional and uses locally installed CLI tools over stdin/stdout pipes instead of checked-in binary fixtures. It currently probes `gzip`, `lz4`, and `snzip`, and skips any format whose tool is unavailable on the local machine.
+
+`build_cross_compression_behavior_test.hxml` exercises already-compressed payloads through the writable codecs to verify stable round-trip behavior on incompressible or nested-compression data.
 
 ### External Fixtures
 
@@ -189,6 +195,7 @@ Additional non-RFC interoperability fixtures currently include:
 - `*.lz4`
 - `*.lzma`
 - local Snappy CLI pipe interop via `snzip`
+- nested compression fixtures such as gzip payloads wrapped again with gzip or LZMA
 
 This is the main interoperability target for the current implementation stage.
 

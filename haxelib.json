@@ -3,9 +3,9 @@
   "url": "https://github.com/igazine/digigun.compress.hx",
   "license": "MIT",
   "tags": ["compression", "deflate", "zlib", "gzip", "lz4", "snappy", "huffman", "lz77", "streaming", "cross-platform", "pure-haxe", "haxe"],
-  "description": "Pure Haxe byte-stream compression for DEFLATE, zlib, gzip, LZ4 frame, and Snappy, with streaming APIs where implemented",
-  "version": "0.3.0",
-  "releasenote": "Adds LZ4 frame streaming support, raw Snappy compression, static helper APIs, and interoperability hardening across the finished codecs",
+  "description": "Pure Haxe byte-stream compression for DEFLATE, zlib, gzip, LZ4 frame, Snappy, and LZMA-Alone decode, with streaming APIs where implemented",
+  "version": "0.3.1",
+  "releasenote": "Polishes release metadata and expands interoperability and malformed-input coverage across the finished codecs",
   "contributors": ["Igazine"],
   "classPath": "src/",
   "dependencies": {}
